@@ -64,6 +64,8 @@ sudo docker volume inspect selfhost_caddy_data >/dev/null 2>&1 || sudo docker vo
 # kosh's scan page images (compose.yml): owned by ubuntu, so rsync from the Mac can write them.
 # Made here, not by Docker, which would create a missing bind-mount source as root.
 sudo install -d -o ubuntu -g ubuntu -m 755 "${KOSH_SCANS:-/opt/kosh/scans}"
+# Static sites (README, "Static sites"): owned by ubuntu, so deploy.sh can swap releases in.
+sudo install -d -o ubuntu -g ubuntu -m 755 "${SITES_DIR:-/opt/sites}"
 
 echo "== settings (.env, never printed)"
 env_file=$dir/.env

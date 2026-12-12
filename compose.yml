@@ -50,6 +50,8 @@ services:
       - ./certs:/certs:ro
       # kosh's nightly encrypted dumps (its scripts/backup.sh), served by sites/api.caddy.
       - ${KOSH_BACKUPS:-/opt/kosh/selfhost/backups}:/srv/backups:ro
+      # Static sites, one folder each, swapped in by `deploy.sh <name>` (README, "Static sites").
+      - ${SITES_DIR:-/opt/sites}:/srv/sites:ro
       - caddy_data:/data
 
   kosh:

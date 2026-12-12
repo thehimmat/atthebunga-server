@@ -1,0 +1,16 @@
+# thitivar.atthebunga.com: the thitivar demo (thehimmat/thitivar, packages/demo), a static Vite build.
+# thitivar's GitHub Actions sends each build as a tarball (`deploy.sh thitivar`), which lands in
+# /opt/sites/thitivar/releases/ with `current` swapped to it; nothing restarts. Proxied by
+# Cloudflare in Full (strict) mode, like search.caddy.
+thitivar.atthebunga.com {
+	import cloudflare_origin
+	root * /srv/sites/thitivar/current
+	encode zstd gzip
+	# Vite names every asset by its content hash, so a cached copy is never stale. The page names the
+	# current build's assets, so it's checked every time.
+	@assets path /assets/*
+	@page not path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	header @page Cache-Control "no-cache"
+	file_server
+}
