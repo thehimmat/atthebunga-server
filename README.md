@@ -18,7 +18,8 @@ visitor → Cloudflare → gateway :443 ─ search.atthebunga.com → search:300
                                     ├ stream.atthebunga.com → radio:3001        (radio-edge)
           (Let's Encrypt) ──────────├ <api>, :8080 /rest/v1 → rest:3000         (api-edge)
                                     ├ radio.<api>           → radio:3001        (radio-edge)
-                                    └ pir.<api>             → pir-poller:8080   (pir-edge)
+                                    ├ pir.<api>             → pir-poller:8080   (pir-edge)
+                                    └ thitivar.atthebunga.com → /opt/sites/thitivar (static files)
 ```
 
 | Project | Repo, folder on the VM | Shares with the gateway |
@@ -41,8 +42,9 @@ traffic never leaves the box.
 | `sites/search.caddy` | search.atthebunga.com and kosh.atthebunga.com, for Cloudflare only |
 | `sites/stream.caddy` | The radio stack: stream.atthebunga.com (Cloudflare) and `radio.<api>` (direct, for testing) |
 | `sites/pir.caddy` | The PIR poller on `pir.<api>`, WebSocket included |
+| `sites/thitivar.caddy` | thitivar.atthebunga.com: the thitivar demo, static files (below, "Static sites") |
 | `scripts/compose.sh` | `docker compose` for this project: pins the name, reads both env files. Always use it. |
-| `scripts/deploy.sh` | The deploy keys' forced command: `kosh`, `search`, `kosh-db` or `infra` |
+| `scripts/deploy.sh` | The deploy keys' forced command: `kosh`, `search`, `kosh-db`, `infra` or `thitivar` |
 | `scripts/host-setup.sh` | Host setup (packages, firewall, swap, Docker), this checkout, networks, `.env` |
 | `tests/` | Static checks of the config and `deploy.sh` (`node --test tests/*.test.mjs`) |
 
@@ -108,8 +110,9 @@ Each repo's GitHub Actions SSHes in with a key whose only command is `scripts/de
 | `search` | gurmukhi-search | update this checkout, pull the search image, `up`, reload Caddy |
 | `kosh-db` | gurmukhi-kosh, no app change | update `/opt/kosh`, `up` its database project |
 | `infra` | this repo | update this checkout, `up`, reload Caddy |
+| `thitivar` | thitivar, new build | unpack the tarball on stdin into a new release, swap `current` to it (below) |
 
-Every target updates this checkout first, so a site change goes live with any deploy. `up` only
+Every app target updates this checkout first, so a site change goes live with any deploy. `up` only
 recreates what changed, so an app deploy never restarts Postgres. The radio and PIR stacks have
 deploy scripts of their own.
 
@@ -119,7 +122,7 @@ The key's line in `~ubuntu/.ssh/authorized_keys`:
 echo "restrict,command=\"sh /opt/infra/scripts/deploy.sh\" $(cat ~/.ssh/kosh-deploy.pub)" | ssh ubuntu@141.148.39.45 'cat >> ~/.ssh/authorized_keys'
 ```
 
-Repository settings (gurmukhi-kosh, gurmukhi-search, this repo): variable `DEPLOY_HOST` =
+Repository settings (gurmukhi-kosh, gurmukhi-search, thitivar, this repo): variable `DEPLOY_HOST` =
 `ubuntu@141.148.39.45`; secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`
 (`ssh-keygen -F 141.148.39.45 | grep -v '^#'`). The app repos also purge Cloudflare's cache after a
 new image (`CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN`), since cached pages name the old build's chunks.
@@ -138,6 +141,30 @@ commit SHAs), then `deploy.sh infra`. Remove the line to follow `latest` again.
 **Add a site for another project:** give that project's Compose file an external network of its
 own (e.g. `foo-edge`), add it to `host-setup.sh`'s list and the gateway's `networks:` here, and add
 `sites/foo.caddy`. Nothing else on the box can see it.
+
+## Static sites
+
+A site that's only files (a Vite build, say) needs no container: Caddy serves it from
+`/opt/sites/<name>/current`, mounted read-only at `/srv/sites`. Its repo's deploy builds it and sends
+a gzipped tarball with `index.html` at its top:
+
+```sh
+tar -czf - -C dist . | ssh ubuntu@141.148.39.45 thitivar
+```
+
+`deploy.sh` unpacks it (at most 50 MB) into `releases/<time>/`, then swaps `current` to it in one
+rename, so a visitor never sees half a site and nothing restarts. A tarball without `index.html` is
+refused and the live site stays as it was. The three newest releases stay; to roll back, point
+`current` at an older one: `ln -sfn releases/<time> /opt/sites/thitivar/current`.
+
+Hashed assets (`/assets/*`) are cached for a year; the page itself is `no-cache`, so a new build is
+live at once, with no Cloudflare purge.
+
+Sites now: **thitivar** (thehimmat/thitivar, `packages/demo`), proxied by Cloudflare like search.
+
+**Add one:** a `sites/<name>.caddy` like `thitivar.caddy`, its name in `deploy.sh` (the list of
+targets and the static-site branch) and its tests, a proxied Cloudflare DNS record, and the same
+deploy settings in its repo as the apps (above).
 
 ## A new server
 
