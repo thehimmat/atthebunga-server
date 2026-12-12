@@ -60,6 +60,11 @@ describe("compose.yml", () => {
     assert.ok(deploy.includes('mkdir -p "${KOSH_SCANS:-$kosh_dir/scans}"'));
   });
 
+  it("serves static sites read-only from a folder host-setup makes, owned by ubuntu", () => {
+    assert.match(compose, /- \$\{SITES_DIR:-\/opt\/sites\}:\/srv\/sites:ro/);
+    assert.match(read("scripts/host-setup.sh"), /install -d -o ubuntu -g ubuntu -m 755 "\$\{SITES_DIR:-\/opt\/sites\}"/);
+  });
+
   it("joins the gateway, and only the gateway, to each neighbour's network", () => {
     assert.match(compose, /^ {2}gateway:\n(?: {4}.*\n)*? {4}networks: \[default, api-edge, radio-edge, pir-edge\]$/m);
     for (const net of ["api-edge", "radio-edge", "pir-edge"]) {
@@ -107,7 +112,7 @@ describe("caddy/Caddyfile", () => {
   });
 
   it("uses no deprecated client-auth field (trusted_ca_cert_file, deprecated since Caddy 2.8)", () => {
-    for (const f of ["caddy/Caddyfile", "sites/api.caddy", "sites/search.caddy", "sites/stream.caddy", "sites/pir.caddy"]) {
+    for (const f of ["caddy/Caddyfile", "sites/api.caddy", "sites/search.caddy", "sites/stream.caddy", "sites/pir.caddy", "sites/thitivar.caddy"]) {
       assert.doesNotMatch(read(f), /trusted_ca_cert_file/, f);
     }
   });
@@ -164,5 +169,21 @@ describe("sites/pir.caddy", () => {
     assert.match(site, /reverse_proxy pir-poller:8080/);
     // Not a Cloudflare-only name: nothing proxies it, so it needs no origin certificate.
     assert.doesNotMatch(site, /import cloudflare_origin/);
+  });
+});
+
+describe("sites/thitivar.caddy", () => {
+  const site = read("sites/thitivar.caddy");
+
+  it("serves the built demo to Cloudflare only, from the release deploy.sh swapped in", () => {
+    assert.match(site, /^thitivar\.atthebunga\.com \{\n\timport cloudflare_origin$/m);
+    assert.match(site, /^\troot \* \/srv\/sites\/thitivar\/current$/m);
+    assert.match(site, /^\tfile_server$/m);
+  });
+
+  it("caches hashed assets for a year and always revalidates the page", () => {
+    assert.match(site, /@assets path \/assets\/\*/);
+    assert.match(site, /header @assets Cache-Control "public, max-age=31536000, immutable"/);
+    assert.match(site, /header @page Cache-Control "no-cache"/);
   });
 });
