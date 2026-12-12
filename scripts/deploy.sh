@@ -6,20 +6,47 @@
 #   ssh ubuntu@<ip> search    # new gurmukhi-search image
 #   ssh ubuntu@<ip> kosh-db   # gurmukhi-kosh's database config only (a push with no app change)
 #   ssh ubuntu@<ip> infra     # this repo's config only
+#   ssh ubuntu@<ip> thitivar < site.tgz   # a static site's new build (README, "Static sites")
 #
-# Always updates this checkout to main first, so a site or compose change is live with any deploy.
-# Then brings the stack up, waiting for health checks, and reloads Caddy in place.
+# Every target but a static site updates this checkout to main first, so a site or compose change is
+# live with any deploy, then brings the stack up, waiting for health checks, and reloads Caddy in place.
 set -eu
 target=${SSH_ORIGINAL_COMMAND:-${1:-}}
 case "$target" in
-  kosh | search | kosh-db | infra) ;;
+  kosh | search | kosh-db | infra | thitivar) ;;
   *)
-    echo "usage: deploy.sh kosh|search|kosh-db|infra" >&2
+    echo "usage: deploy.sh kosh|search|kosh-db|infra|thitivar" >&2
     exit 2
     ;;
 esac
 echo "deploy $target"
 [ -z "${DEPLOY_DRY_RUN:-}" ] || exit 0
+
+# A static site: a gzipped tarball on stdin, with index.html at its top, unpacked into a new release
+# folder; then `current` is swapped to it in one rename, so a visitor never sees half a site. Caddy
+# serves <site>/current (sites/<name>.caddy), so nothing restarts. The three newest releases stay.
+if [ "$target" = thitivar ]; then
+  site=${SITES_DIR:-/opt/sites}/$target
+  id=$(date -u +%Y%m%dT%H%M%S%NZ) # sorts by time, even for two deploys in one second
+  new=$site/releases/$id
+  mkdir -p "$site/releases"
+  mkdir "$new"
+  # At most 50 MB. GNU tar refuses members with `..` or a leading `/` on its own.
+  if ! head -c 52428800 | tar -xzf - -C "$new" --no-same-owner --no-same-permissions || [ ! -f "$new/index.html" ]; then
+    rm -rf "$new"
+    echo "deploy $target: not a gzip tarball with index.html at its top; the live site is unchanged" >&2
+    exit 1
+  fi
+  chmod -R a+rX "$new"
+  rm -f "$site/current.new"
+  ln -s "releases/$id" "$site/current.new" # relative, so it resolves inside the gateway too
+  mv -T "$site/current.new" "$site/current"
+  find "$site/releases" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n +4 | while read -r old; do
+    rm -rf "$old"
+  done
+  echo "live: $target $id"
+  exit 0
+fi
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 kosh_dir=${KOSH_DIR:-/opt/kosh}
