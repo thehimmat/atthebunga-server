@@ -1,0 +1,10 @@
+# gurmukhi-kosh's MCP server for Claude (a claude.ai custom connector): kosh.<api>/mcp/<token>, with
+# Let's Encrypt, not through Cloudflare, whose Bot Fight Mode can't be skipped on the free plan and
+# would block Claude's requests. The kosh app checks the token (KOSH_MCP_TOKEN) and 404s without it.
+# Only /mcp/* here; everything else 404s, so this name is no way around Cloudflare to the site.
+kosh.{$SITE_ADDRESS} {
+	handle /mcp/* {
+		reverse_proxy kosh:3000
+	}
+	respond 404
+}
