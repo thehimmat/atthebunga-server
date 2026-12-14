@@ -62,6 +62,8 @@ services:
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_KEY}
       ADMIN_KEY: ${ADMIN_KEY:?set in .env (the curator key, as in Vercel)}
+      # The MCP server's secret, the <token> in /mcp/<token> (sites/kosh-mcp.caddy). Unset: closed.
+      KOSH_MCP_TOKEN: ${KOSH_MCP_TOKEN:-}
       SCAN_IMAGE_ROOT: /srv/scans
       NODE_OPTIONS: --max-old-space-size=512
     volumes:

@@ -199,3 +199,36 @@ describe("sites/thitivar.caddy", () => {
     assert.match(site, /header @page Cache-Control "no-cache"/);
   });
 });
+
+describe("sites/kosh-mcp.caddy (gurmukhi-kosh's MCP server for Claude)", () => {
+  const site = read("sites/kosh-mcp.caddy");
+  const block = /^kosh\.\{\$SITE_ADDRESS\} \{\n([\s\S]*?)^\}$/m.exec(site)?.[1] ?? "";
+
+  it("serves /mcp/* on kosh.<api>, straight to the kosh app", () => {
+    assert.ok(block, "kosh.{$SITE_ADDRESS} block");
+    assert.match(block, /^\thandle \/mcp\/\* \{\n\t\treverse_proxy kosh:3000\n\t\}$/m);
+  });
+
+  it("stays off Cloudflare, whose Bot Fight Mode would block Claude's connector", () => {
+    assert.doesNotMatch(site, /import cloudflare_origin/);
+    assert.doesNotMatch(site, /atthebunga\.com/);
+  });
+
+  it("answers nothing else on that name, so it's no way around Cloudflare to the site", () => {
+    assert.match(block, /^\trespond 404$/m);
+  });
+});
+
+describe("the kosh app's MCP token", () => {
+  const compose = read("compose.yml");
+
+  it("reaches the kosh app, optional, so an unset token leaves the endpoint closed", () => {
+    assert.match(compose, /^ {2}kosh:\n(?: {4}.*\n|\s*\n)*? {6}KOSH_MCP_TOKEN: \$\{KOSH_MCP_TOKEN:-\}$/m);
+    // Only the kosh app gets it.
+    assert.equal(compose.split("\n").filter((l) => l.includes("KOSH_MCP_TOKEN")).length, 1);
+  });
+
+  it("is documented in env.example", () => {
+    assert.match(read("env.example"), /^KOSH_MCP_TOKEN=$/m);
+  });
+});
