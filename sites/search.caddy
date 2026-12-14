@@ -6,3 +6,15 @@ search.atthebunga.com, kosh.atthebunga.com {
 	import cloudflare_origin
 	reverse_proxy search:3000
 }
+
+# The same app on the API's sslip.io name with Let's Encrypt, not through Cloudflare, for
+# gurmukhi-kosh's uptime checks (its SITE_URL variable): Bot Fight Mode blocks GitHub's runners on
+# search.atthebunga.com and can't be skipped on the free plan. Only the two paths those checks use;
+# everything else 404s, so crawlers can't use this name to get around Cloudflare's cache.
+search.{$SITE_ADDRESS} {
+	@uptime path / /api/health
+	handle @uptime {
+		reverse_proxy search:3000
+	}
+	respond 404
+}
