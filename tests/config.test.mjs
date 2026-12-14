@@ -150,6 +150,18 @@ describe("sites/search.caddy", () => {
     assert.match(site, /^\timport cloudflare_origin$/m);
     assert.match(site, /reverse_proxy search:3000/);
   });
+
+  it("answers the uptime checks directly on search.<api>, and nothing else there", () => {
+    const site = read("sites/search.caddy");
+    const block = /^search\.\{\$SITE_ADDRESS\} \{\n([\s\S]*?)^\}$/m.exec(site)?.[1] ?? "";
+    assert.ok(block, "search.{$SITE_ADDRESS} block");
+    // Not through Cloudflare, so Bot Fight Mode can't block GitHub's runners.
+    assert.doesNotMatch(block, /import cloudflare_origin/);
+    assert.match(block, /^\t@uptime path \/ \/api\/health$/m);
+    assert.match(block, /^\thandle @uptime \{\n\t\treverse_proxy search:3000\n\t\}$/m);
+    // Every other path 404s, so crawlers can't use this name to get around Cloudflare's cache.
+    assert.match(block, /^\trespond 404$/m);
+  });
 });
 
 describe("sites/stream.caddy", () => {

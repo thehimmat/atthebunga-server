@@ -19,6 +19,7 @@ visitor → Cloudflare → gateway :443 ─ search.atthebunga.com → search:300
           (Let's Encrypt) ──────────├ <api>, :8080 /rest/v1 → rest:3000         (api-edge)
                                     ├ radio.<api>           → radio:3001        (radio-edge)
                                     ├ pir.<api>             → pir-poller:8080   (pir-edge)
+                                    ├ search.<api>          → search:3000       (/ and /api/health only)
                                     └ thitivar.atthebunga.com → /opt/sites/thitivar (static files)
 ```
 
@@ -39,7 +40,7 @@ traffic never leaves the box.
 | `compose.yml` | The gateway and the two apps. Networks and Caddy's volume are external (made by `host-setup.sh`). |
 | `caddy/Caddyfile` | Shared snippets (`cloudflare_origin`), then every file in `sites/` |
 | `sites/api.caddy` | The Supabase-shaped API: `/rest/v1` for a known apikey only, `/health`, the latest backup behind a token |
-| `sites/search.caddy` | search.atthebunga.com and kosh.atthebunga.com, for Cloudflare only |
+| `sites/search.caddy` | search.atthebunga.com and kosh.atthebunga.com, for Cloudflare only; plus `search.<api>`, direct, for the uptime checks' two paths |
 | `sites/stream.caddy` | The radio stack: stream.atthebunga.com (Cloudflare) and `radio.<api>` (direct, for testing) |
 | `sites/pir.caddy` | The PIR poller on `pir.<api>`, WebSocket included |
 | `sites/thitivar.caddy` | thitivar.atthebunga.com: the thitivar demo, static files (below, "Static sites") |
