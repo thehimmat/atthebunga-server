@@ -99,6 +99,7 @@ describe("scripts/deploy.sh app deploys", () => {
   const deploy = (upSucceeds) => {
     const dir = mkdtempSync(join(tmpdir(), "deploy-"));
     const log = join(dir, "calls.log");
+    mkdirSync(join(dir, "selfhost"));
     stub(dir, "git", "exit 0");
     stub(dir, "timeout", 'shift; exec "$@"');
     stub(dir, "docker", `echo "docker $*" >> ${log}; [ "$1" != inspect ] || echo sha256:old`);
