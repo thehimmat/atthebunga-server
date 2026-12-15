@@ -78,6 +78,8 @@ if [ "$target" = kosh ] || [ "$target" = search ]; then
   [ -z "$cid" ] || prev=$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)
   timeout 120 sh "$compose" pull -q "$target"
 fi
+# The kosh app's scan images (compose.yml), made as ubuntu before Docker would make it as root.
+mkdir -p "${KOSH_SCANS:-$kosh_dir/scans}"
 
 if ! timeout "$up_timeout" sh "$compose" up -d --quiet-pull --wait; then
   echo "deploy: up failed or timed out after ${up_timeout}s" >&2
