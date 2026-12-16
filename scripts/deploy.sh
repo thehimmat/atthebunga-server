@@ -50,7 +50,7 @@ fi
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 kosh_dir=${KOSH_DIR:-/opt/kosh}
-compose="$here/scripts/compose.sh"
+compose=${COMPOSE_SH:-"$here/scripts/compose.sh"}
 
 update() {
   git -C "$1" fetch -q origin main
@@ -67,12 +67,33 @@ if [ "$target" = kosh ] || [ "$target" = kosh-db ]; then
 fi
 [ "$target" != kosh-db ] || exit 0
 
+# An app deploy is bounded and reversible. The previous image is remembered before the pull; if `up`
+# fails, hangs (gurmukhi-kosh#452: a recreate sat for 10 minutes) or leaves the app unhealthy, the
+# old image is started again under a throwaway tag and the deploy fails, so the run is red but the
+# site is up. `timeout` is the only bound on a stuck Docker call.
+up_timeout=${UP_TIMEOUT:-180}
+prev=
 if [ "$target" = kosh ] || [ "$target" = search ]; then
-  sh "$compose" pull -q "$target"
+  cid=$(sh "$compose" ps -q "$target" 2>/dev/null || true)
+  [ -z "$cid" ] || prev=$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)
+  timeout 120 sh "$compose" pull -q "$target"
 fi
 # The kosh app's scan images (compose.yml), made as ubuntu before Docker would make it as root.
 mkdir -p "${KOSH_SCANS:-$kosh_dir/scans}"
-sh "$compose" up -d --quiet-pull --wait
+
+if ! timeout "$up_timeout" sh "$compose" up -d --quiet-pull --wait; then
+  echo "deploy: up failed or timed out after ${up_timeout}s" >&2
+  if [ -n "$prev" ]; then
+    repo=ghcr.io/thehimmat/gurmukhi-$target
+    var=$(echo "$target" | tr '[:lower:]' '[:upper:]')_TAG
+    docker tag "$prev" "$repo:rollback"
+    echo "deploy: rolling $target back to $prev" >&2
+    env "$var=rollback" timeout "$up_timeout" sh "$compose" up -d --quiet-pull --wait \
+      || echo "deploy: rollback failed too, check the VM" >&2
+  fi
+  sh "$compose" ps --format '{{.Service}}: {{.Status}}' || true
+  exit 1
+fi
 sh "$compose" exec -T gateway caddy reload --config /etc/caddy/Caddyfile
 docker image prune -f >/dev/null
 sh "$compose" ps --format '{{.Service}}: {{.Status}}'

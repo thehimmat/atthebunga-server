@@ -13,6 +13,10 @@ name: atthebunga-server
 
 x-app: &app
   restart: unless-stopped
+  # tini as PID 1: a bare `node` as PID 1 gets no default action for SIGTERM, so a stop always waited
+  # out the grace period and ended in SIGKILL. A short grace keeps a stuck stop from holding a deploy.
+  init: true
+  stop_grace_period: 15s
   depends_on: [gateway]
   # Postgres keeps the biggest share of the 12 GB (kosh's PG_SHARED_BUFFERS); each app stays well under a gigabyte.
   mem_limit: 768m

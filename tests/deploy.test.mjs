@@ -2,7 +2,7 @@
 // the server. Run: node --test
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -86,5 +86,50 @@ describe("deploy.sh thitivar (a static site over stdin)", () => {
     deploy(sites, evil);
     assert.equal(existsSync(join(sites, "thitivar/escape.html")), false);
     assert.equal(existsSync(join(sites, "escape.html")), false);
+  });
+});
+
+// An app deploy that fails or hangs must put the previous image back (gurmukhi-kosh#452). Docker,
+// git and timeout are stubs on PATH; the fake compose fails `up` until it sees KOSH_TAG=rollback.
+describe("scripts/deploy.sh app deploys", () => {
+  const stub = (dir, name, body) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  const deploy = (upSucceeds) => {
+    const dir = mkdtempSync(join(tmpdir(), "deploy-"));
+    const log = join(dir, "calls.log");
+    mkdirSync(join(dir, "selfhost"));
+    stub(dir, "git", "exit 0");
+    stub(dir, "timeout", 'shift; exec "$@"');
+    stub(dir, "docker", `echo "docker $*" >> ${log}; [ "$1" != inspect ] || echo sha256:old`);
+    writeFileSync(
+      join(dir, "compose.sh"),
+      `echo "compose \${KOSH_TAG:-latest} $*" >> ${log}
+case "$1" in
+  ps) [ "$2" != -q ] || echo cid123 ;;
+  up) ${upSucceeds ? "true" : '[ "${KOSH_TAG:-}" = rollback ]'} ;;
+esac`,
+    );
+    const r = spawnSync("sh", [script], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, SSH_ORIGINAL_COMMAND: "kosh", KOSH_DIR: dir, COMPOSE_SH: join(dir, "compose.sh") },
+      encoding: "utf8",
+    });
+    return { r, calls: readFileSync(log, "utf8") };
+  };
+
+  it("reloads Caddy and prunes after a healthy up", () => {
+    const { r, calls } = deploy(true);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(calls, /exec -T gateway caddy reload/);
+    assert.doesNotMatch(calls, /docker tag/);
+  });
+
+  it("starts the previous image again and fails when up fails", () => {
+    const { r, calls } = deploy(false);
+    assert.equal(r.status, 1);
+    assert.match(calls, /docker tag sha256:old ghcr\.io\/thehimmat\/gurmukhi-kosh:rollback/);
+    assert.match(calls, /compose rollback up -d/);
+    assert.doesNotMatch(calls, /caddy reload/);
   });
 });
